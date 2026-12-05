@@ -104,7 +104,7 @@ public final class IrisBridge {
                 return;
             }
             if (!IrisBridgeState.uniformMixinApplied || !IrisBridgeState.pipelineMixinApplied
-                    || !IrisBridgeState.guiCaptureApplied || !IrisBridgeState.handMixinApplied) {
+                    || !IrisBridgeState.guiCaptureApplied) {
                 status = Status.BRIDGE_FAILED;
                 meter = CameraMeterReading.INVALID;
                 return;
@@ -119,7 +119,7 @@ public final class IrisBridge {
             return;
         }
         if (!IrisBridgeState.uniformMixinApplied || !IrisBridgeState.pipelineMixinApplied
-                || !IrisBridgeState.guiCaptureApplied || !IrisBridgeState.handMixinApplied) {
+                || !IrisBridgeState.guiCaptureApplied) {
             status = Status.BRIDGE_FAILED;
             meter = CameraMeterReading.INVALID;
             return;

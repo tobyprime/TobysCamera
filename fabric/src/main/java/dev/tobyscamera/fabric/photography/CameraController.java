@@ -136,6 +136,9 @@ public final class CameraController {
         bridge.update(opened, viewfinderOpen);
         realModeActive = settings.realModeEnabled() && bridge.packActive();
         IrisBridge.setSuppressHand(viewfinderOpen && IrisBridge.isIrisLoaded());
+        if (opened && IrisBridge.isIrisLoaded() && !IrisBridgeState.handMixinApplied) {
+            LOGGER.warn("The Iris hand-hiding hook has not run; the first-person hand may appear in the viewfinder");
+        }
 
         if (realModeActive && !captureActive && settings.focusAuto()) {
             updateFocus(client, opened, autofocusDown);

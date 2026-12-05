@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class IrisHandMixin {
     @Inject(method = {"renderSolid", "renderTranslucent"}, at = @At("HEAD"), cancellable = true, remap = false)
     private void tobyscamera$hideHand(CallbackInfo ci) {
+        IrisBridgeState.handMixinApplied = true;
         if (IrisBridgeState.suppressHand) ci.cancel();
     }
 }

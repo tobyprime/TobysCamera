@@ -7,9 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Properties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Small dependency-free store for the photographic camera settings. */
 public final class CameraSettingsStore {
+    private static final Logger LOGGER = LoggerFactory.getLogger("TobysCamera/CameraSettingsStore");
     private final Path file;
 
     public CameraSettingsStore(Path file) {
@@ -25,6 +28,8 @@ public final class CameraSettingsStore {
             try {
                 mode = CameraMode.valueOf(properties.getProperty("mode", CameraMode.P.name()));
             } catch (IllegalArgumentException exception) {
+                LOGGER.warn("Ignoring unknown camera mode '{}' in {}; using program auto",
+                        properties.getProperty("mode"), file);
                 mode = CameraMode.P;
             }
             return new CameraSettings(
@@ -47,6 +52,7 @@ public final class CameraSettingsStore {
                     Boolean.parseBoolean(properties.getProperty("save_local", "true")),
                     migrateSaveDirectory(properties.getProperty("save_directory", CameraSettings.DEFAULT_SAVE_DIRECTORY)));
         } catch (IOException | IllegalArgumentException | NullPointerException exception) {
+            LOGGER.warn("Could not load camera settings from {}; using defaults", file, exception);
             return CameraSettings.DEFAULT;
         }
     }
@@ -88,9 +94,12 @@ public final class CameraSettingsStore {
     }
 
     private static float parseFloat(Properties properties, String key, float fallback) {
+        String raw = properties.getProperty(key);
+        if (raw == null) return fallback;
         try {
-            return Float.parseFloat(properties.getProperty(key, Float.toString(fallback)));
+            return Float.parseFloat(raw);
         } catch (NumberFormatException exception) {
+            LOGGER.warn("Ignoring invalid camera setting {}='{}'; using {}", key, raw, fallback);
             return fallback;
         }
     }
