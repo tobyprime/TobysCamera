@@ -4,9 +4,11 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.tobyscamera.common.protocol.PacketCodec;
 import dev.tobyscamera.common.protocol.Packets;
+import dev.tobyscamera.fabric.camera.CameraComposition;
 import dev.tobyscamera.fabric.camera.CapturedFrame;
 import dev.tobyscamera.fabric.camera.CompositionCropProcessor;
 import dev.tobyscamera.fabric.camera.HeldCameraChecker;
+import dev.tobyscamera.fabric.camera.PhotoGallery;
 import dev.tobyscamera.fabric.camera.NativePixelFormat;
 import dev.tobyscamera.fabric.camera.PhotoRenderPolicy;
 import dev.tobyscamera.fabric.camera.PhotoUploadController;
@@ -16,6 +18,11 @@ import dev.tobyscamera.fabric.input.CameraKeyBindings;
 import dev.tobyscamera.fabric.input.CameraKeyCategory;
 import dev.tobyscamera.fabric.input.ShutterMouseInput;
 import dev.tobyscamera.fabric.net.CameraPayload;
+import dev.tobyscamera.fabric.photography.CameraController;
+import dev.tobyscamera.fabric.photography.CameraSnapshot;
+import dev.tobyscamera.fabric.photography.LocalPhotoWriter;
+import dev.tobyscamera.fabric.viewfinder.CameraControlsScreen;
+import dev.tobyscamera.fabric.viewfinder.PhotoGalleryScreen;
 import dev.tobyscamera.fabric.viewfinder.CaptureService;
 import dev.tobyscamera.fabric.viewfinder.PreviewScreen;
 import dev.tobyscamera.fabric.viewfinder.ViewfinderControlsScreen;
@@ -24,6 +31,7 @@ import dev.tobyscamera.fabric.viewfinder.ViewfinderOverlay;
 import dev.tobyscamera.fabric.viewfinder.ViewfinderSession;
 import dev.tobyscamera.fabric.viewfinder.ViewfinderSettings;
 import dev.tobyscamera.fabric.viewfinder.ViewfinderSettingsStore;
+import dev.tobyscamera.fabric.viewfinder.ExposureClock;
 import dev.tobyscamera.fabric.viewfinder.ViewfinderState;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -47,6 +55,9 @@ public final class TobysCameraClient implements ClientModInitializer {
     private static final PhotoUploadController UPLOADS = new PhotoUploadController();
     private static final ViewfinderSession VIEWFINDER = new ViewfinderSession();
     private static final CaptureService CAPTURE = new CaptureService();
+    private static volatile dev.tobyscamera.fabric.camera.CameraComposition captureComposition
+            = dev.tobyscamera.fabric.camera.CameraComposition.DEFAULT;
+    private static final LocalPhotoWriter PHOTO_WRITER = new LocalPhotoWriter();
     private static final ExecutorService PHOTO_PROCESSOR_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "TobysCamera photo processor");
         thread.setDaemon(true);
@@ -55,6 +66,8 @@ public final class TobysCameraClient implements ClientModInitializer {
     private static ViewfinderSettingsStore settingsStore;
     private static ViewfinderSettings pendingSettings;
     private static long settingsSaveAfterMillis;
+    private static CameraController CAMERA;
+    private static ViewfinderOverlay OVERLAY;
     private static final ViewfinderInputController INPUTS = new ViewfinderInputController(
             VIEWFINDER, TobysCameraClient::heldCameraGridSize, TobysCameraClient::startLocalCapture);
     private static final KeyMapping VIEWFINDER_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
@@ -68,13 +81,26 @@ public final class TobysCameraClient implements ClientModInitializer {
     private static final KeyMapping SHUTTER_KEY = ClientPlatform.registerKeyMapping(CameraKeyBindings.shutter());
     private static final KeyMapping COMPOSITION_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
             "key.tobyscamera.composition", InputConstants.Type.KEYBOARD, InputConstants.KEY_R, CameraKeyCategory.value()));
-    private static final ViewfinderOverlay OVERLAY = new ViewfinderOverlay(VIEWFINDER, ZOOM_IN_KEY, ZOOM_OUT_KEY,
-            GRID_KEY, COMPOSITION_KEY, SHUTTER_KEY, TobysCameraClient::heldCameraFilm, TobysCameraClient::heldCameraGridSize,
-            TobysCameraClient::uploadProgress);
+    private static final KeyMapping CAMERA_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
+            "key.tobyscamera.camera_panel", InputConstants.Type.KEYBOARD, CameraKeyBindings.defaultCameraPanelKey(), CameraKeyCategory.value()));
+    private static final KeyMapping AUTOFOCUS_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
+            "key.tobyscamera.autofocus", InputConstants.Type.KEYBOARD, CameraKeyBindings.defaultAutofocusKey(), CameraKeyCategory.value()));
+    private static final KeyMapping AE_LOCK_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
+            "key.tobyscamera.ae_lock", InputConstants.Type.KEYBOARD, CameraKeyBindings.defaultAeLockKey(), CameraKeyCategory.value()));
+    private static final KeyMapping GALLERY_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
+            "key.tobyscamera.gallery", InputConstants.Type.KEYBOARD, CameraKeyBindings.defaultGalleryKey(), CameraKeyCategory.value()));
+    private static final KeyMapping DEBUG_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
+            "key.tobyscamera.debug_view", InputConstants.Type.KEYBOARD, CameraKeyBindings.defaultDebugViewKey(), CameraKeyCategory.value()));
+    private static final KeyMapping FLASH_KEY = ClientPlatform.registerKeyMapping(new KeyMapping(
+            "key.tobyscamera.flash", InputConstants.Type.KEYBOARD, CameraKeyBindings.defaultFlashKey(), CameraKeyCategory.value()));
 
     @Override
     public void onInitializeClient() {
         settingsStore = new ViewfinderSettingsStore(FabricLoader.getInstance().getConfigDir().resolve("tobyscamera-client.properties"));
+        CAMERA = new CameraController(FabricLoader.getInstance().getConfigDir().resolve("tobyscamera-camera.properties"));
+        OVERLAY = new ViewfinderOverlay(VIEWFINDER, ZOOM_IN_KEY, ZOOM_OUT_KEY, GRID_KEY, COMPOSITION_KEY, SHUTTER_KEY,
+                TobysCameraClient::heldCameraFilm, TobysCameraClient::heldCameraGridSize,
+                TobysCameraClient::uploadProgress, CAMERA, CAMERA_KEY, AUTOFOCUS_KEY, AE_LOCK_KEY);
         VIEWFINDER.applySettings(settingsStore.load());
         VIEWFINDER.setSettingsListener(settings -> { pendingSettings = settings; settingsSaveAfterMillis = System.currentTimeMillis() + 300L; });
         ClientPlatform.registerPayloads();
@@ -101,15 +127,43 @@ public final class TobysCameraClient implements ClientModInitializer {
     private void tick(net.minecraft.client.Minecraft client) {
         savePendingSettings();
         OVERLAY.tick();
-        if (client.player == null) { VIEWFINDER.close(); return; }
+        if (client.player == null) {
+            VIEWFINDER.close();
+            CAMERA.cancelCapture();
+            return;
+        }
         boolean holdingCamera = HeldCameraChecker.isCamera(client.player.getMainHandItem()) || HeldCameraChecker.isCamera(client.player.getOffhandItem());
-        if (VIEWFINDER.state() != ViewfinderState.CLOSED && !holdingCamera) VIEWFINDER.close();
+        if (VIEWFINDER.state() != ViewfinderState.CLOSED && !holdingCamera) {
+            VIEWFINDER.close();
+            CAMERA.cancelCapture();
+        }
+        if (CAMERA.isCaptureActive() && VIEWFINDER.state() != ViewfinderState.CAPTURING) {
+            // The viewfinder was closed or replaced during the exposure; release
+            // the fixed-rate clock and restore the server tick rate.
+            CAMERA.cancelCapture();
+        }
+        CAMERA.tick(client, VIEWFINDER.zoomActive(), AUTOFOCUS_KEY.isDown());
         while (VIEWFINDER_KEY.consumeClick()) {
             if (VIEWFINDER.state() == ViewfinderState.CLOSED && holdingCamera) VIEWFINDER.open(); else VIEWFINDER.close();
+            if (VIEWFINDER.state() == ViewfinderState.CLOSED) CAMERA.cancelCapture();
         }
         while (GRID_KEY.consumeClick()) if (VIEWFINDER.state() == ViewfinderState.VIEWFINDER) VIEWFINDER.cycleGrid();
-        while (ZOOM_IN_KEY.consumeClick()) if (VIEWFINDER.state() == ViewfinderState.VIEWFINDER) VIEWFINDER.adjustZoom(1.0);
-        while (ZOOM_OUT_KEY.consumeClick()) if (VIEWFINDER.state() == ViewfinderState.VIEWFINDER) VIEWFINDER.adjustZoom(-1.0);
+        while (CAMERA_KEY.consumeClick()) toggleCameraPanel(client);
+        while (AUTOFOCUS_KEY.consumeClick()) CAMERA.triggerAutoFocus(client);
+        while (AE_LOCK_KEY.consumeClick()) CAMERA.toggleAeLock();
+        while (GALLERY_KEY.consumeClick()) toggleGallery(client);
+        while (DEBUG_KEY.consumeClick()) cycleDebugView(client);
+        while (FLASH_KEY.consumeClick()) toggleFlash(client);
+        while (ZOOM_IN_KEY.consumeClick()) {
+            if (VIEWFINDER.state() == ViewfinderState.VIEWFINDER) {
+                if (CAMERA.isRealModeActive()) CAMERA.stepFocal(1.0f); else VIEWFINDER.adjustZoom(1.0);
+            }
+        }
+        while (ZOOM_OUT_KEY.consumeClick()) {
+            if (VIEWFINDER.state() == ViewfinderState.VIEWFINDER) {
+                if (CAMERA.isRealModeActive()) CAMERA.stepFocal(-1.0f); else VIEWFINDER.adjustZoom(-1.0);
+            }
+        }
         while (COMPOSITION_KEY.consumeClick()) toggleCompositionEditor(client);
         if (VIEWFINDER.state() == ViewfinderState.CAPTURING) CAPTURE.tick();
         UPLOADS.tick();
@@ -127,17 +181,33 @@ public final class TobysCameraClient implements ClientModInitializer {
     }
 
     public static void captureWorldBeforeHand(net.minecraft.client.Minecraft client) {
+        if (CAMERA.usesIrisFramePath()) return;
         if (VIEWFINDER.state() != ViewfinderState.CAPTURING || !CAPTURE.captureReady()) return;
         int gridSize = CAPTURE.takeGridSize();
+        CameraSnapshot snapshot = CAMERA.endCapture();
+        VIEWFINDER.captureFinished();
         Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), nativeImage -> PHOTO_PROCESSOR_EXECUTOR.execute(() -> {
-            CapturedFrame frame = toFrame(nativeImage, gridSize);
-            client.execute(() -> openPreview(client, frame));
+            processCapture(client, nativeImage, gridSize, snapshot);
+        }));
+    }
+
+    /** Called by the Iris GUI hook after Iris has finished the world and before the GUI is drawn. */
+    public static void captureIrisFrame() {
+        if (CAMERA == null || !CAMERA.usesIrisFramePath()) return;
+        if (VIEWFINDER.state() != ViewfinderState.CAPTURING || !CAPTURE.captureReady()) return;
+        int gridSize = CAPTURE.takeGridSize();
+        CameraSnapshot snapshot = CAMERA.endCapture();
+        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+        VIEWFINDER.captureFinished();
+        Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), nativeImage -> PHOTO_PROCESSOR_EXECUTOR.execute(() -> {
+            processCapture(client, nativeImage, gridSize, snapshot);
         }));
     }
 
     public static boolean closeViewfinder() {
-        if (net.minecraft.client.Minecraft.getInstance().gui.screen() instanceof ViewfinderControlsScreen) {
-            net.minecraft.client.Minecraft.getInstance().gui.setScreen(null);
+        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+        if (client.gui.screen() instanceof ViewfinderControlsScreen || client.gui.screen() instanceof CameraControlsScreen) {
+            client.gui.setScreen(null);
             return true;
         }
         return INPUTS.close();
@@ -147,6 +217,15 @@ public final class TobysCameraClient implements ClientModInitializer {
         if (VIEWFINDER.state() != ViewfinderState.VIEWFINDER) return;
         if (client.gui.screen() instanceof ViewfinderControlsScreen) client.gui.setScreen(null);
         else client.gui.setScreen(new ViewfinderControlsScreen(VIEWFINDER, COMPOSITION_KEY, TobysCameraClient::heldCameraGridSize));
+    }
+
+    private static void toggleCameraPanel(net.minecraft.client.Minecraft client) {
+        if (client.gui.screen() instanceof CameraControlsScreen) {
+            client.gui.setScreen(null);
+            return;
+        }
+        if (VIEWFINDER.state() != ViewfinderState.VIEWFINDER && VIEWFINDER.state() != ViewfinderState.CAPTURING) return;
+        client.gui.setScreen(new CameraControlsScreen(CAMERA, CAMERA_KEY, AUTOFOCUS_KEY, AE_LOCK_KEY));
     }
 
     private static int heldCameraGridSize() {
@@ -163,9 +242,41 @@ public final class TobysCameraClient implements ClientModInitializer {
     }
 
     private static void startLocalCapture(int gridSize) {
+        net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+        captureComposition = VIEWFINDER.composition();
         UPLOADS.requestCapture();
         OVERLAY.flashShutter();
-        CAPTURE.requestAfterNextFrame(gridSize);
+        boolean real = CAMERA.isRealModeActive();
+        float shutter = real ? Math.max(CAMERA.shutterSeconds(), 1.0e-5f) : 0.0f;
+        boolean dilated = real && shutter > ExposureClock.sampleSeconds()
+                && ExposureClock.begin(client, shutter);
+        CAMERA.beginCapture(client, dilated ? ExposureClock.sampleSeconds() : 0.0f);
+        if (!real) {
+            CAPTURE.requestAfterNextFrame(gridSize);
+        } else if (dilated) {
+            CAPTURE.requestForDilatedExposure(gridSize, shutter);
+        } else {
+            CAPTURE.requestForShutter(gridSize, shutter);
+        }
+    }
+
+    /** Called once per rendered frame from the Minecraft mixin, before the world renders. */
+    public static void onRenderFrame(long nowNanos) {
+        // Keep the shader's shutter integration exactly on the client's simulated
+        // clock: at most one sample interval per rendered frame while dilating.
+        dev.tobyscamera.fabric.compat.IrisUniformState.captureSampleSeconds = ExposureClock.isDilating()
+                ? Math.min(ExposureClock.lastFrameSeconds(), ExposureClock.sampleSeconds())
+                : 0.0f;
+        float flashEnergy = 0.0f;
+        if (CAPTURE.takeFlashSample() && CAMERA.flashEnabled()) {
+            float sampleSeconds = ExposureClock.isDilating()
+                    ? Math.min(ExposureClock.lastFrameSeconds(), ExposureClock.sampleSeconds())
+                    : Math.max(ExposureClock.lastFrameSeconds(), 1.0e-4f);
+            flashEnergy = Math.min(1.0f,
+                    ExposureClock.FLASH_DURATION_SECONDS / Math.max(sampleSeconds, 1.0e-5f));
+        }
+        dev.tobyscamera.fabric.compat.IrisUniformState.flashEnergy = flashEnergy;
+        CAPTURE.onFrame(nowNanos);
     }
 
     public static boolean handleShutterKey(KeyEvent event) {
@@ -178,29 +289,86 @@ public final class TobysCameraClient implements ClientModInitializer {
     }
 
     private static boolean shutterInputAllowed() {
-        return !(net.minecraft.client.Minecraft.getInstance().gui.screen() instanceof ViewfinderControlsScreen);
+        // A GUI (gallery, chat, pause, camera panel) owns the mouse; never fire the shutter there.
+        return net.minecraft.client.Minecraft.getInstance().gui.screen() == null;
     }
 
     private static UploadProgress uploadProgress() { return UPLOADS.progress(); }
-    private static void resetPlayConnectionState() { UPLOADS.abortPendingUpload(); VIEWFINDER.close(); }
+    private static void resetPlayConnectionState() { UPLOADS.abortPendingUpload(); VIEWFINDER.close(); CAMERA.cancelCapture(); }
     public static void logViewfinderKeyEvent(int action, KeyEvent event) { }
-    public static float viewfinderZoom() { return VIEWFINDER.zoomActive() ? VIEWFINDER.targetZoom() : 1.0f; }
+    public static float viewfinderZoom() {
+        if (VIEWFINDER.zoomActive() && CAMERA != null && CAMERA.isRealModeActive()) return CAMERA.viewfinderZoom();
+        return VIEWFINDER.zoomActive() ? VIEWFINDER.targetZoom() : 1.0f;
+    }
     public static float viewfinderRollRadians() { return VIEWFINDER.zoomActive() ? (float) Math.toRadians(VIEWFINDER.composition().rollDegrees()) : 0.0f; }
     public static boolean hideNameTagsForPhoto() { return PhotoRenderPolicy.hideNameTags(VIEWFINDER.state(), CAPTURE.captureReady()); }
-    public static boolean hideFirstPersonHands() { return PhotoRenderPolicy.hideFirstPersonHands(VIEWFINDER.state()); }
-
-    private static void openPreview(net.minecraft.client.Minecraft client, CapturedFrame frame) {
-        if (!VIEWFINDER.captureComplete()) return;
-        client.gui.setScreen(new PreviewScreen(frame, VIEWFINDER.printSize(), VIEWFINDER.publicAddress(), VIEWFINDER.publicPhotographer(), VIEWFINDER.publicCapturedTime(),
-                (photo, presentation) -> { if (VIEWFINDER.beginUpload() && !UPLOADS.confirm(photo.photo(), photo.bagPreview(), presentation)) VIEWFINDER.retake(); client.gui.setScreen(null); },
-                () -> { VIEWFINDER.retake(); client.gui.setScreen(null); }, VIEWFINDER::setPublicAddress, VIEWFINDER::setPublicPhotographer, VIEWFINDER::setPublicCapturedTime));
+    public static boolean hideWorldOverlays() { return PhotoRenderPolicy.hideWorldOverlays(VIEWFINDER.state()); }
+    public static CameraController camera() { return CAMERA; }
+    public static boolean hideLocalAvatar() {
+        return VIEWFINDER.state() == ViewfinderState.VIEWFINDER || VIEWFINDER.state() == ViewfinderState.CAPTURING;
     }
 
-    private static CapturedFrame toFrame(com.mojang.blaze3d.platform.NativeImage nativeImage, int gridSize) {
+    private static void toggleGallery(net.minecraft.client.Minecraft client) {
+        if (client.gui.screen() instanceof PhotoGalleryScreen) {
+            client.gui.setScreen(null);
+            return;
+        }
+        if (client.player == null) return;
+        client.gui.setScreen(new PhotoGalleryScreen(PhotoGallery.entries(), selected -> printFromGallery(client, selected),
+                () -> client.gui.setScreen(null)));
+    }
+
+    private static void toggleFlash(net.minecraft.client.Minecraft client) {
+        CAMERA.toggleFlash();
+        if (client.player != null) {
+            client.player.sendOverlayMessage(net.minecraft.network.chat.Component.translatable(
+                    "tobyscamera.camera.flash_toggle",
+                    net.minecraft.network.chat.Component.translatable(
+                            CAMERA.flashEnabled() ? "options.on" : "options.off")));
+        }
+    }
+
+    private static void cycleDebugView(net.minecraft.client.Minecraft client) {
+        int view = CAMERA.cycleDebugView();
+        if (client.player != null) {
+            client.player.sendOverlayMessage(net.minecraft.network.chat.Component.translatable(
+                    "tobyscamera.debug.mode",
+                    net.minecraft.network.chat.Component.translatable("tobyscamera.debug." + view)));
+        }
+    }
+
+    private static void printFromGallery(net.minecraft.client.Minecraft client, PhotoGallery.Entry entry) {
+        CapturedFrame full = new CapturedFrame(entry.image(), entry.gridSize(),
+                new dev.tobyscamera.fabric.camera.CameraComposition(entry.aspectRatio(), entry.rollDegrees()));
+        CapturedFrame resized = new ResizeToGridProcessor().process(full);
+        client.gui.setScreen(new PreviewScreen(resized, VIEWFINDER.printSize(), VIEWFINDER.publicAddress(),
+                VIEWFINDER.publicPhotographer(), VIEWFINDER.publicCapturedTime(),
+                (photo, presentation) -> {
+                    UPLOADS.requestCapture();
+                    if (UPLOADS.confirm(photo.photo(), photo.bagPreview(), presentation)) {
+                        client.gui.setScreen(null);
+                    }
+                },
+                () -> client.gui.setScreen(null), VIEWFINDER::setPublicAddress, VIEWFINDER::setPublicPhotographer,
+                VIEWFINDER::setPublicCapturedTime));
+    }
+
+    private static PhotoGallery.Entry processCapture(net.minecraft.client.Minecraft client,
+                                                     com.mojang.blaze3d.platform.NativeImage nativeImage,
+                                                     int gridSize, CameraSnapshot snapshot) {
         try {
-            return new ResizeToGridProcessor().process(new CompositionCropProcessor().process(
-                    new CapturedFrame(toImage(nativeImage), gridSize, VIEWFINDER.composition())));
-        } finally { nativeImage.close(); }
+            BufferedImage full = toImage(nativeImage);
+            CameraComposition composition = captureComposition;
+            CapturedFrame cropped = new CompositionCropProcessor().process(
+                    new CapturedFrame(full, gridSize, composition));
+            if (snapshot != null) {
+                PHOTO_WRITER.save(cropped.image(), snapshot, client.gameDirectory.toPath());
+            }
+            return PhotoGallery.add(cropped.image(), snapshot, composition.aspectRatio(),
+                    composition.rollDegrees(), gridSize);
+        } finally {
+            nativeImage.close();
+        }
     }
 
     private static BufferedImage toImage(com.mojang.blaze3d.platform.NativeImage nativeImage) {

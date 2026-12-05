@@ -13,6 +13,7 @@
   },
   "environment": "client",
   "entrypoints": { "client": ["dev.tobyscamera.fabric.TobysCameraClient"] },
-  "mixins": ["tobyscamera.mixins.json"],
+  "mixins": ["tobyscamera.mixins.json", "tobyscamera-iris.mixins.json"],
+  "suggests": { "iris": "*" },
   "depends": { "fabricloader": ">=${fabric_loader_version}", "minecraft": "${minecraft_version_range}", "java": ">=${java_version}", "fabric-api": "*" }
 }

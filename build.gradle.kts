@@ -59,6 +59,16 @@ tasks.register("publishModrinthPlugin") {
 }
 
 gradle.projectsEvaluated {
+    rootProject.subprojects.forEach { project ->
+        if (project.name.startsWith("fabric-")) {
+            project.repositories.forEach { repository ->
+                if (repository is org.gradle.api.artifacts.repositories.MavenArtifactRepository
+                        && repository.name == "MavenCentralLWJGL") {
+                    repository.setUrl("https://libraries.minecraft.net/")
+                }
+            }
+        }
+    }
     (fabricModrinthTaskPaths + ":folia:modrinth").forEach { taskPath ->
         tasks.findByPath(taskPath)?.mustRunAfter(validateModrinthConfiguration)
     }
@@ -127,3 +137,4 @@ tasks.register("runFoliaServer") {
     description = "Starts a Folia 1.21.11 development server with the TobysCamera plugin."
     dependsOn(":folia:runFolia")
 }
+

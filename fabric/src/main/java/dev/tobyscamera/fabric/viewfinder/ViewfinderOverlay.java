@@ -3,6 +3,8 @@ package dev.tobyscamera.fabric.viewfinder;
 import dev.tobyscamera.fabric.camera.AspectRatio;
 import dev.tobyscamera.fabric.camera.PrintLayout;
 import dev.tobyscamera.fabric.camera.UploadProgress;
+import dev.tobyscamera.fabric.photography.CameraController;
+import dev.tobyscamera.fabric.photography.CameraEffective;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
@@ -29,11 +31,16 @@ public final class ViewfinderOverlay {
     private final IntSupplier remainingFilm;
     private final IntSupplier maximumGridSize;
     private final Supplier<UploadProgress> uploadProgress;
+    private final CameraController camera;
+    private final KeyMapping cameraKey;
+    private final KeyMapping autofocusKey;
+    private final KeyMapping aeLockKey;
     private int shutterTicks;
 
     public ViewfinderOverlay(ViewfinderSession session, KeyMapping zoomIn, KeyMapping zoomOut, KeyMapping gridKey,
             KeyMapping compositionKey, KeyMapping shutterKey, IntSupplier remainingFilm,
-            IntSupplier maximumGridSize, Supplier<UploadProgress> uploadProgress) {
+            IntSupplier maximumGridSize, Supplier<UploadProgress> uploadProgress, CameraController camera,
+            KeyMapping cameraKey, KeyMapping autofocusKey, KeyMapping aeLockKey) {
         this.session = session;
         this.zoomIn = zoomIn;
         this.zoomOut = zoomOut;
@@ -43,6 +50,10 @@ public final class ViewfinderOverlay {
         this.remainingFilm = remainingFilm;
         this.maximumGridSize = maximumGridSize;
         this.uploadProgress = uploadProgress;
+        this.camera = camera;
+        this.cameraKey = cameraKey;
+        this.autofocusKey = autofocusKey;
+        this.aeLockKey = aeLockKey;
     }
 
     public void flashShutter() { shutterTicks = 3; }
@@ -65,6 +76,7 @@ public final class ViewfinderOverlay {
         drawLensBorder(graphics, left, top, frameWidth, frameHeight);
         drawGrid(graphics, left, top, frameWidth, frameHeight);
         drawCameraHud(graphics, minecraft, left, top, frameWidth, frameHeight);
+        drawCameraReadouts(graphics, minecraft, left, top, frameWidth, frameHeight);
         if (session.state() == ViewfinderState.UPLOADING) drawUploadProgress(graphics, minecraft, left, top, frameWidth, frameHeight);
         else drawHint(graphics, minecraft, left, top, hintComponent(keyName(zoomIn), keyName(zoomOut), keyName(gridKey),
                 keyName(compositionKey), keyName(shutterKey)), frameWidth, frameHeight);
@@ -126,9 +138,27 @@ public final class ViewfinderOverlay {
         PreflightReadout preflight = preflightReadout(session.printSize(), maximumGridSize.getAsInt(), session.composition().aspectRatio(), film);
         drawReadout(graphics, minecraft, Component.literal(preflight.layout()), layout.statusLeft(), layout.statusTop(), HUD_ACCENT);
         drawReadoutRight(graphics, minecraft, Component.literal(preflight.capacity()), layout.safeRight(), layout.statusTop(), HUD_TEXT);
-        String bottomLeft = zoomLabel(session.targetZoom()) + "  " + aspectLabel(session.composition().aspectRatio().toString());
+        String bottomLeft = camera.isRealModeActive()
+                ? camera.effective().settingsLabel() + "  " + aspectLabel(session.composition().aspectRatio().toString())
+                : zoomLabel(session.targetZoom()) + "  " + aspectLabel(session.composition().aspectRatio().toString());
         drawReadout(graphics, minecraft, Component.literal(bottomLeft), layout.safeLeft(), layout.exposureTop(), HUD_TEXT);
-        graphics.drawString(minecraft.font, Component.literal(preflight.cost()), layout.safeLeft(), layout.gridTop(), HUD_MUTED_TEXT, true);
+        if (!camera.isRealModeActive()) {
+            graphics.drawString(minecraft.font, Component.literal(preflight.cost()), layout.safeLeft(), layout.gridTop(), HUD_MUTED_TEXT, true);
+        }
+    }
+
+    private void drawCameraReadouts(GuiGraphics graphics, Minecraft minecraft, int left, int top, int width, int height) {
+        HudLayout layout = hudLayout(left, top, width, height, 0);
+        CameraEffective effective = camera.effective();
+        Component status = camera.statusComponent();
+        if (camera.isRealModeActive()) {
+            drawReadout(graphics, minecraft, Component.literal(effective.exposureLabel()), layout.safeLeft(), layout.gridTop(), HUD_ACCENT);
+            drawReadout(graphics, minecraft, Component.literal(effective.focusLabel()), layout.safeLeft(), layout.statusTop() + 17, HUD_TEXT);
+            drawReadoutRight(graphics, minecraft, Component.literal("[" + keyName(cameraKey) + "] camera  ["
+                    + keyName(autofocusKey) + "] AF  [" + keyName(aeLockKey) + "] AE-L"), layout.safeRight(), layout.statusTop() + 17, HUD_MUTED_TEXT);
+        } else {
+            drawReadout(graphics, minecraft, status, layout.safeLeft(), layout.statusTop() + 17, HUD_MUTED_TEXT);
+        }
     }
 
     private static String gridLabel(CompositionGrid grid) {

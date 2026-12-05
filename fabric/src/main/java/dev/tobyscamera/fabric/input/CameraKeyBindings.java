@@ -16,6 +16,30 @@ public final class CameraKeyBindings {
         return GLFW.GLFW_KEY_MINUS;
     }
 
+    public static int defaultCameraPanelKey() {
+        return GLFW.GLFW_KEY_C;
+    }
+
+    public static int defaultAutofocusKey() {
+        return GLFW.GLFW_KEY_V;
+    }
+
+    public static int defaultAeLockKey() {
+        return GLFW.GLFW_KEY_B;
+    }
+
+    public static int defaultGalleryKey() {
+        return GLFW.GLFW_KEY_J;
+    }
+
+    public static int defaultDebugViewKey() {
+        return GLFW.GLFW_KEY_F9;
+    }
+
+    public static int defaultFlashKey() {
+        return GLFW.GLFW_KEY_H;
+    }
+
     public static int defaultZoomInKey() {
         return GLFW.GLFW_KEY_EQUAL;
     }

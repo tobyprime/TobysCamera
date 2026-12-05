@@ -3,6 +3,9 @@
   "package": "dev.tobyscamera.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "BlockOutlineMixin",
+    "MinecraftMixin",
+    "DeltaTrackerMixin",
     "AvatarRendererMixin",
     "CameraMixin",
     "EntityRendererMixin",

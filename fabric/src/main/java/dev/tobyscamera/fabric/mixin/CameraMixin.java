@@ -16,13 +16,23 @@ abstract class CameraMixin {
     private void tobyscamera$applyViewfinderZoom(Camera camera, float partialTick, boolean useFovSetting, CallbackInfoReturnable<Float> callback) {
         float zoom = TobysCameraClient.viewfinderZoom();
         if (zoom == 1.0f) return;
-        callback.setReturnValue(callback.getReturnValueF() / zoom);
+        // zoom is a ratio of tangents; applying it to the angle directly (as a
+        // degree division) only matches the lens FOV for a 70-degree base and
+        // drifts badly at wide settings. Convert through tangent space so the
+        // rendered vertical FOV is exactly the focal length's lens FOV.
+        double halfBase = Math.toRadians(callback.getReturnValueF()) * 0.5;
+        callback.setReturnValue((float) Math.toDegrees(2.0 * Math.atan(Math.tan(halfBase) / zoom)));
     }
 
     @Inject(method = "getProjectionMatrix", at = @At("RETURN"), cancellable = true)
     private void tobyscamera$applyViewfinderRoll(float fov, CallbackInfoReturnable<Matrix4f> callback) {
         float roll = TobysCameraClient.viewfinderRollRadians();
         if (roll != 0.0f) callback.setReturnValue(callback.getReturnValue().rotateZ(roll));
+    }
+
+    @Inject(method = "shouldRenderBlockOutline", at = @At("HEAD"), cancellable = true)
+    private void tobyscamera$hideBlockOutline(CallbackInfoReturnable<Boolean> callback) {
+        if (TobysCameraClient.hideWorldOverlays()) callback.setReturnValue(false);
     }
 
     @Inject(

@@ -8,20 +8,13 @@ import org.junit.jupiter.api.Test;
 
 class PhotoRenderPolicyTest {
     @Test
-    void hidesNameTagsOnlyDuringTheReadyCaptureFrame() {
-        assertFalse(PhotoRenderPolicy.hideNameTags(ViewfinderState.VIEWFINDER, true));
-        assertFalse(PhotoRenderPolicy.hideNameTags(ViewfinderState.CAPTURING, false));
-        assertTrue(PhotoRenderPolicy.hideNameTags(ViewfinderState.CAPTURING, true));
-        assertFalse(PhotoRenderPolicy.hideNameTags(ViewfinderState.PREVIEW, true));
-    }
-
-    @Test
-    void hidesFirstPersonHandsWheneverTheViewfinderIsOpen() {
-        assertFalse(PhotoRenderPolicy.hideFirstPersonHands(ViewfinderState.CLOSED));
-        assertTrue(PhotoRenderPolicy.hideFirstPersonHands(ViewfinderState.VIEWFINDER));
-        assertTrue(PhotoRenderPolicy.hideFirstPersonHands(ViewfinderState.AWAITING_GRANT));
-        assertTrue(PhotoRenderPolicy.hideFirstPersonHands(ViewfinderState.CAPTURING));
-        assertTrue(PhotoRenderPolicy.hideFirstPersonHands(ViewfinderState.PREVIEW));
-        assertTrue(PhotoRenderPolicy.hideFirstPersonHands(ViewfinderState.UPLOADING));
+    void hidesWorldOverlaysWhileTheViewfinderIsOpen() {
+        assertTrue(PhotoRenderPolicy.hideNameTags(ViewfinderState.VIEWFINDER, false));
+        assertTrue(PhotoRenderPolicy.hideNameTags(ViewfinderState.CAPTURING, false));
+        assertTrue(PhotoRenderPolicy.hideNameTags(ViewfinderState.PREVIEW, true));
+        assertFalse(PhotoRenderPolicy.hideNameTags(ViewfinderState.CLOSED, false));
+        assertTrue(PhotoRenderPolicy.hideWorldOverlays(ViewfinderState.VIEWFINDER));
+        assertTrue(PhotoRenderPolicy.hideWorldOverlays(ViewfinderState.CAPTURING));
+        assertFalse(PhotoRenderPolicy.hideWorldOverlays(ViewfinderState.CLOSED));
     }
 }

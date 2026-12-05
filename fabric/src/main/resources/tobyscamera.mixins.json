@@ -6,8 +6,10 @@
   "client": [
     "AvatarRendererMixin",
     "CameraMixin",
+    "DeltaTrackerMixin",
     "EntityRendererMixin",
     "KeyboardHandlerMixin",
+    "MinecraftMixin",
     "MouseHandlerMixin"
   ],
   "injectors": {

@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "package": "dev.tobyscamera.fabric.mixin.iris",
+  "refmap": "tobyscamera.refmap.json",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "dev.tobyscamera.fabric.mixin.iris.IrisMixinPlugin",
+  "client": [
+    "IrisUniformMixin",
+    "IrisPipelineMixin",
+    "IrisHandMixin",
+    "IrisGuiCaptureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

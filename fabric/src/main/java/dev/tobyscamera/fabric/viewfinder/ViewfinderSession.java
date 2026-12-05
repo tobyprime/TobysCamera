@@ -40,6 +40,13 @@ public final class ViewfinderSession {
         return true;
     }
 
+    /** Returns to the live viewfinder as soon as the frame has been grabbed. */
+    public boolean captureFinished() {
+        if (state != ViewfinderState.CAPTURING && state != ViewfinderState.PREVIEW) return false;
+        state = ViewfinderState.VIEWFINDER;
+        return true;
+    }
+
     public boolean retake() {
         if (state != ViewfinderState.PREVIEW) return false;
         state = ViewfinderState.VIEWFINDER;

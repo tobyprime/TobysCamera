@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.zip.ZipFile
 import org.gradle.api.file.DuplicatesStrategy
 import org.gradle.api.tasks.Copy
@@ -15,6 +16,20 @@ val minecraftVersionRange = property("minecraft_version_range").toString()
 val fabricLoaderVersion = property("fabric_loader_version").toString()
 val fabricApiVersion = property("fabric_api_version").toString()
 val targetJavaVersion = property("java_version").toString().toInt()
+val irisUrl = property("iris_url").toString()
+val irisDownloadFile = layout.buildDirectory.file("dependencies/iris-$targetMinecraftVersion.jar")
+val downloadIris = tasks.register("downloadIris") {
+    outputs.file(irisDownloadFile)
+    doLast {
+        val destination = irisDownloadFile.get().asFile
+        if (destination.exists() && destination.length() > 1024) return@doLast
+        destination.parentFile.mkdirs()
+        URI(irisUrl).toURL().openStream().use { input ->
+            destination.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+}
+
 val modrinthGameVersions = rootProject.providers.gradleProperty(
     "modrinth_game_versions_${targetMinecraftVersion.replace('.', '_')}"
 )
@@ -80,6 +95,16 @@ dependencies {
     minecraft("com.mojang:minecraft:$targetMinecraftVersion")
     implementation("net.fabricmc:fabric-loader:$fabricLoaderVersion")
     implementation("net.fabricmc.fabric-api:fabric-api:$fabricApiVersion")
+    val localIrisJar = rootProject.file("libs/iris-$targetMinecraftVersion.jar")
+    if (localIrisJar.exists()) {
+        compileOnly(files(localIrisJar))
+    } else {
+        compileOnly(files(irisDownloadFile).builtBy(downloadIris))
+    }
+    val devIrisJar = rootProject.file("libs/iris-$targetMinecraftVersion.jar")
+    if (devIrisJar.exists()) runtimeOnly(files(devIrisJar))
+    val devSodiumJar = rootProject.file("libs/sodium-$targetMinecraftVersion.jar")
+    if (devSodiumJar.exists()) runtimeOnly(files(devSodiumJar))
     testImplementation(platform("org.junit:junit-bom:${property("junit_version")}"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
