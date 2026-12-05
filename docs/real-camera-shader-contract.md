@@ -12,8 +12,12 @@ source. The mod ships a small catalog of known implementations only to tell
 | Pack | Notes |
 | --- | --- |
 | Photon-derived `TobysRealCamera` | Reference implementation. Camera sections live in `include/camera.glsl`, `program/c2_dof.fsh`, `program/c4_taa_exposure.*`, `program/c19_color_grading.*`, and `program/camera_meter.fsh`. |
-| `Eclipse-Shader` | Implementation under `shaders/lib/camera.glsl`, `shaders/dimensions/composite11.fsh`, and the `composite13` meter pass. |
+| `Eclipse-Shader` | Implementation under `shaders/lib/camera.glsl`, `shaders/dimensions/composite11.fsh`, and the `composite13` meter pass. The changes were checked statically against this contract but have not yet been compiled or rendered in a running Iris client. |
 | Any other Iris pack | Supported when it follows the contract below. |
+
+The catalog entries above are diagnostic only: a pack that writes the sentinel is
+accepted even when its folder name is not listed, and an unlisted pack that fails
+to write the sentinel is reported as not implementing the contract.
 
 ## Downward uniforms (mod to pack)
 
@@ -29,7 +33,7 @@ uniform float toby_viewfinder_open;         // 1.0 while the viewfinder is open
 uniform float toby_capture_active;          // 1.0 while the shutter is exposing
 uniform float toby_capture_sample_seconds;  // simulated seconds per frame while exposing
 uniform float toby_flash_enabled;           // 0 or 1
-uniform float toby_flash_strength;          // 0..1
+uniform float toby_flash_strength;          // 0..4, default 1.5
 uniform float toby_flash_energy;            // fraction of the exposure covered by the flash
 uniform float toby_mode;                    // 0 M, 1 A, 2 S, 3 P
 uniform float toby_aperture_fstop;
@@ -69,7 +73,9 @@ The pack writes a 1x1 RGBA16F result into **colortex19** every frame:
 | A | contract identity, exactly `1.0` |
 
 `calibration` is `12.5 / 100.0 / 1.2`, the same photometric baseline used by the
-client solver. The client reads this target back asynchronously; it is also the
+client solver. The client reads this target back with a blocking 1x1
+`glGetTexImage` on the client thread, polled at a reduced cadence (every 4 ticks
+while the viewfinder is open, otherwise every 20 ticks). It is also the
 pack-presence sentinel. A pack that does not write `A = 1.0` is treated as not
 implementing the contract.
 

@@ -147,23 +147,27 @@ public final class CameraController {
         }
         afWasDown = autofocusDown;
 
-        CameraMeterReading currentMeter = bridge.meter();
-        this.meter = currentMeter;
+        CameraMeterReading bridgeMeter = bridge.meter();
+        CameraMeterReading currentMeter = bridgeMeter;
+        this.meter = bridgeMeter;
         if (!viewfinderOpen) {
             smoothedMeterStops = Float.NaN;
-        } else if (currentMeter.usable() && !settings.aeLock()) {
+        } else if (bridgeMeter.usable() && !settings.aeLock()) {
             if (!Float.isFinite(smoothedMeterStops)) {
-                smoothedMeterStops = currentMeter.meterStops();
+                smoothedMeterStops = bridgeMeter.meterStops();
             } else {
-                smoothedMeterStops += (currentMeter.meterStops() - smoothedMeterStops) * 0.12f;
+                smoothedMeterStops += (bridgeMeter.meterStops() - smoothedMeterStops) * 0.12f;
             }
-            currentMeter = new CameraMeterReading(smoothedMeterStops, currentMeter.averageLogLuminance(),
-                    currentMeter.centerDepthM(), true, currentMeter.capturedAtMillis());
+            currentMeter = new CameraMeterReading(smoothedMeterStops, bridgeMeter.averageLogLuminance(),
+                    bridgeMeter.centerDepthM(), true, bridgeMeter.capturedAtMillis());
         }
-        if (settings.aeLock() && Float.isFinite(lockedMeterStops) && bridge.meter().usable()) {
-            CameraMeterReading raw = bridge.meter();
-            currentMeter = new CameraMeterReading(lockedMeterStops, raw.averageLogLuminance(),
-                    raw.centerDepthM(), true, raw.capturedAtMillis());
+        if (settings.aeLock() && viewfinderOpen && bridgeMeter.usable()) {
+            // AE-L can be loaded from disk with no latched value, and toggling it
+            // before the meter is ready also leaves NaN. Latch the first usable
+            // reading instead of silently following the live meter.
+            if (!Float.isFinite(lockedMeterStops)) lockedMeterStops = bridgeMeter.meterStops();
+            currentMeter = new CameraMeterReading(lockedMeterStops, bridgeMeter.averageLogLuminance(),
+                    bridgeMeter.centerDepthM(), true, bridgeMeter.capturedAtMillis());
         }
 
         CameraSettings effectiveSettings = settings.withFocusDistance(focusCurrent);

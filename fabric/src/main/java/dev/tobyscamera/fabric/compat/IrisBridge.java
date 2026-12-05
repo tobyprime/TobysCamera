@@ -54,6 +54,7 @@ public final class IrisBridge {
 
     private static boolean reflectionResolved;
     private static String reflectionError = "";
+    private static volatile boolean packInUseErrorLogged;
     private static Object irisApi;
     private static Object irisConfig;
     private static Method isShaderPackInUse;
@@ -71,6 +72,7 @@ public final class IrisBridge {
     private ShaderPackCompat knownPack;
     private String packName = "";
     private int statusCounter;
+    private long meterErrorLoggedAtMillis;
 
     public void update(boolean refreshStatus) {
         update(refreshStatus, true);
@@ -206,37 +208,60 @@ public final class IrisBridge {
         if (reflectionResolved) return;
         reflectionResolved = true;
         if (!isIrisLoaded()) return;
+
+        Class<?> apiClass;
         try {
-            Class<?> apiClass = Class.forName(IRIS_API_CLASS);
+            apiClass = Class.forName(IRIS_API_CLASS);
             Method getInstance = apiClass.getMethod("getInstance");
             irisApi = getInstance.invoke(null);
             isShaderPackInUse = apiClass.getMethod("isShaderPackInUse");
-            openMainIrisScreen = apiClass.getMethod("openMainIrisScreenObj", Object.class);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
+            LOGGER.warn("TobysCamera cannot resolve the required Iris API; real camera mode is unavailable", exception);
+            reflectionError = exception.toString();
+            irisApi = null;
+            isShaderPackInUse = null;
+            return;
+        }
 
-            Class<?> irisClass = Class.forName(IRIS_CLASS);
+        openMainIrisScreen = optionalMethod(apiClass, "openMainIrisScreenObj", "the Iris pack screen", Object.class);
+
+        Class<?> irisClass;
+        try {
+            irisClass = Class.forName(IRIS_CLASS);
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            LOGGER.warn("TobysCamera cannot resolve optional Iris diagnostics; the class is missing", exception);
+            reflectionError = exception.toString();
+            return;
+        }
+
+        getIrisPackName = optionalMethod(irisClass, "getCurrentPackName", "pack-name diagnostics");
+        getCurrentPack = optionalMethod(irisClass, "getCurrentPack", "diagnostics");
+        isPackInUseQuick = optionalMethod(irisClass, "isPackInUseQuick", "diagnostics");
+        isFallback = optionalMethod(irisClass, "isFallback", "diagnostics");
+
+        try {
             Method getIrisConfig = irisClass.getMethod("getIrisConfig");
             irisConfig = getIrisConfig.invoke(null);
             getShaderPackName = irisConfig.getClass().getMethod("getShaderPackName");
-            getIrisPackName = irisClass.getMethod("getCurrentPackName");
-            getCurrentPack = irisClass.getMethod("getCurrentPack");
-            isPackInUseQuick = irisClass.getMethod("isPackInUseQuick");
-            isFallback = irisClass.getMethod("isFallback");
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
+            LOGGER.warn("TobysCamera cannot resolve the Iris config pack-name API; status falls back to diagnostics",
+                    exception);
+        }
+
+        try {
             getPipelineManager = irisClass.getMethod("getPipelineManager");
             getPipelineNullable = getPipelineManager.getReturnType().getMethod("getPipelineNullable");
         } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
-            LOGGER.warn("TobysCamera could not resolve the Iris API", exception);
-            reflectionError = exception.toString();
-            irisApi = null;
-            irisConfig = null;
-            isShaderPackInUse = null;
-            openMainIrisScreen = null;
-            getShaderPackName = null;
-            getIrisPackName = null;
-            getCurrentPack = null;
-            isPackInUseQuick = null;
-            isFallback = null;
-            getPipelineManager = null;
-            getPipelineNullable = null;
+            LOGGER.warn("TobysCamera cannot resolve the Iris pipeline diagnostics", exception);
+        }
+    }
+
+    private static Method optionalMethod(Class<?> owner, String name, String purpose, Class<?>... parameterTypes) {
+        try {
+            return owner.getMethod(name, parameterTypes);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
+            LOGGER.warn("TobysCamera optional Iris API {} is unavailable; {} will be skipped", name, purpose, exception);
+            return null;
         }
     }
 
@@ -245,8 +270,14 @@ public final class IrisBridge {
         if (isShaderPackInUse == null || irisApi == null) return false;
         try {
             Object value = isShaderPackInUse.invoke(irisApi);
+            packInUseErrorLogged = false;
             return value instanceof Boolean bool && bool;
         } catch (ReflectiveOperationException exception) {
+            if (!packInUseErrorLogged) {
+                packInUseErrorLogged = true;
+                LOGGER.warn("TobysCamera could not invoke Iris#isShaderPackInUse; treating the pack as inactive",
+                        exception);
+            }
             return false;
         }
     }
@@ -357,6 +388,14 @@ public final class IrisBridge {
             }
             return mainReading;
         } catch (ReflectiveOperationException | RuntimeException exception) {
+            long now = System.currentTimeMillis();
+            // Missing/renamed RenderTargets members are a real bridge failure; keep
+            // them visible without logging every poll while the pack loads.
+            if (now - meterErrorLoggedAtMillis >= 30_000L) {
+                meterErrorLoggedAtMillis = now;
+                LOGGER.warn("TobysCamera could not read colortex{} from Iris; meter/status will stay invalid",
+                        METERING_TARGET, exception);
+            }
             return CameraMeterReading.INVALID;
         }
     }
