@@ -42,6 +42,9 @@ public final class CameraController {
     private AutoFocus.FocusTarget focusLock;
     private float lockedMeterStops = Float.NaN;
     private float smoothedMeterStops = Float.NaN;
+    private int aeLockSamples;
+    private String observedPackName = "";
+    private IrisBridge.Status observedStatus = IrisBridge.Status.IRIS_MISSING;
     private int debugView;
 
     public CameraController(Path settingsFile) {
@@ -134,6 +137,18 @@ public final class CameraController {
         boolean opened = viewfinderOpen && !wasViewfinderOpen;
 
         bridge.update(opened, viewfinderOpen);
+        if (bridge.status() != observedStatus || !bridge.packName().equals(observedPackName)) {
+            // A shader reload or pack switch can change what the meter measures;
+            // keep AE-L from pinning an exposure calibrated by the old pipeline.
+            observedStatus = bridge.status();
+            observedPackName = bridge.packName();
+            lockedMeterStops = Float.NaN;
+            aeLockSamples = 0;
+        }
+        if (opened) {
+            aeLockSamples = 0;
+            if (settings.aeLock()) lockedMeterStops = Float.NaN;
+        }
         realModeActive = settings.realModeEnabled() && bridge.packActive();
         IrisBridge.setSuppressHand(viewfinderOpen && IrisBridge.isIrisLoaded());
         if (opened && IrisBridge.isIrisLoaded() && !IrisBridgeState.handMixinApplied) {
@@ -166,11 +181,19 @@ public final class CameraController {
         }
         if (settings.aeLock() && viewfinderOpen && bridgeMeter.usable()) {
             // AE-L can be loaded from disk with no latched value, and toggling it
-            // before the meter is ready also leaves NaN. Latch the first usable
-            // reading instead of silently following the live meter.
-            if (!Float.isFinite(lockedMeterStops)) lockedMeterStops = bridgeMeter.meterStops();
-            currentMeter = new CameraMeterReading(lockedMeterStops, bridgeMeter.averageLogLuminance(),
-                    bridgeMeter.centerDepthM(), true, bridgeMeter.capturedAtMillis());
+            // before the meter is ready also leaves NaN. Wait for a few usable
+            // readings so a stale first frame cannot pin the whole exposure.
+            if (!Float.isFinite(lockedMeterStops)) {
+                aeLockSamples++;
+                if (aeLockSamples >= 4) {
+                    lockedMeterStops = bridgeMeter.meterStops();
+                    LOGGER.info("AE-L locked at {} stops (pack={})", lockedMeterStops, bridge.packName());
+                }
+            }
+            if (Float.isFinite(lockedMeterStops)) {
+                currentMeter = new CameraMeterReading(lockedMeterStops, bridgeMeter.averageLogLuminance(),
+                        bridgeMeter.centerDepthM(), true, bridgeMeter.capturedAtMillis());
+            }
         }
 
         CameraSettings effectiveSettings = settings.withFocusDistance(focusCurrent);
