@@ -1,7 +1,6 @@
 package dev.tobyscamera.fabric.viewfinder;
 
 import dev.tobyscamera.fabric.camera.AspectRatio;
-import dev.tobyscamera.fabric.camera.PrintLayout;
 import dev.tobyscamera.fabric.camera.UploadProgress;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.KeyMapping;
@@ -101,20 +100,9 @@ public final class ViewfinderOverlay {
     static String zoomLabel(float zoom) { return String.format(Locale.ROOT, "x%.2f", zoom); }
     static String aspectLabel(String aspectRatio) { return "AR " + aspectRatio; }
 
-    static PreflightReadout preflightReadout(int side, int maximum, AspectRatio ratio, int remainingFilm) {
-        int selectedSide = Math.clamp(side, 1, Math.max(1, maximum));
-        PrintLayout layout = PrintLayout.forMaximumSide(selectedSide, ratio);
-        int maps = layout.gridWidth() * layout.gridHeight();
-        return new PreflightReadout("%dx%d maps".formatted(layout.gridWidth(), layout.gridHeight()),
-                remainingFilm < 0 ? "no film required" : "%d film".formatted(maps),
-                remainingFilm < 0 ? "max %dx%d".formatted(maximum, maximum)
-                        : "film %d \u00b7 %d shots \u00b7 max %dx%d".formatted(
-                                Math.max(0, remainingFilm), Math.max(0, remainingFilm) / maps, maximum, maximum));
-    }
-
     private void drawUploadProgress(GuiGraphics graphics, Minecraft minecraft, int left, int top, int width, int height) {
         UploadProgress progress = uploadProgress.get();
-        int barWidth = Math.min(240, width - 24), barLeft = left + (width - barWidth) / 2, barTop = top + height / 2;
+        int barWidth = Math.max(1, Math.min(240, width - 24)), barLeft = left + (width - barWidth) / 2, barTop = top + height / 2;
         graphics.fill(barLeft, barTop, barLeft + barWidth, barTop + 8, 0xB0000000);
         graphics.fill(barLeft, barTop, barLeft + (int) Math.round(barWidth * progress.fraction()), barTop + 8, 0xE0FFFFFF);
         graphics.drawCenteredString(minecraft.font, Component.translatable("tobyscamera.viewfinder.uploading", progress.percentage()), left + width / 2, barTop - 12, HUD_TEXT);
@@ -123,12 +111,12 @@ public final class ViewfinderOverlay {
     private void drawCameraHud(GuiGraphics graphics, Minecraft minecraft, int left, int top, int width, int height) {
         HudLayout layout = hudLayout(left, top, width, height, 0);
         int film = remainingFilm.getAsInt();
-        PreflightReadout preflight = preflightReadout(session.printSize(), maximumGridSize.getAsInt(), session.composition().aspectRatio(), film);
-        drawReadout(graphics, minecraft, Component.literal(preflight.layout()), layout.statusLeft(), layout.statusTop(), HUD_ACCENT);
-        drawReadoutRight(graphics, minecraft, Component.literal(preflight.capacity()), layout.safeRight(), layout.statusTop(), HUD_TEXT);
+        PreflightReadout preflight = PreflightReadout.of(session.printSize(), maximumGridSize.getAsInt(), session.composition().aspectRatio(), film);
+        drawReadout(graphics, minecraft, preflight.layout().toComponent(), layout.statusLeft(), layout.statusTop(), HUD_ACCENT);
+        drawReadoutRight(graphics, minecraft, preflight.capacity().toComponent(), layout.safeRight(), layout.statusTop(), HUD_TEXT);
         String bottomLeft = zoomLabel(session.targetZoom()) + "  " + aspectLabel(session.composition().aspectRatio().toString());
         drawReadout(graphics, minecraft, Component.literal(bottomLeft), layout.safeLeft(), layout.exposureTop(), HUD_TEXT);
-        graphics.drawString(minecraft.font, Component.literal(preflight.cost()), layout.safeLeft(), layout.gridTop(), HUD_MUTED_TEXT, true);
+        graphics.drawString(minecraft.font, preflight.cost().toComponent(), layout.safeLeft(), layout.gridTop(), HUD_MUTED_TEXT, true);
     }
 
     private static String gridLabel(CompositionGrid grid) {
@@ -230,5 +218,4 @@ public final class ViewfinderOverlay {
             int hintLeft, int hintTop, int hintWidth, int exposureTop, int gridTop) { }
     record LensBorderLayout(int rim, int outerLeft, int outerTop, int outerRight, int outerBottom,
             int bracketLeft, int bracketTop, int bracketWidth, int bracketHeight) { }
-    record PreflightReadout(String layout, String cost, String capacity) { }
 }

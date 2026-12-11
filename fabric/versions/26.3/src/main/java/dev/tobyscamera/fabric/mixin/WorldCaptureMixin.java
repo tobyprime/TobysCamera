@@ -1,6 +1,7 @@
 package dev.tobyscamera.fabric.mixin;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.tobyscamera.fabric.CameraRuntimeState;
 import dev.tobyscamera.fabric.TobysCameraClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -19,11 +20,11 @@ abstract class WorldCaptureMixin {
     @Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
     private void tobyscamera$hideHandsInViewfinder(CameraRenderState cameraState, PlayerRenderState playerState,
             GpuTextureView depthTexture, CallbackInfo callback) {
-        if (TobysCameraClient.hideFirstPersonHands()) callback.cancel();
+        if (CameraRuntimeState.hideFirstPersonHands()) callback.cancel();
     }
 
     @Inject(method = "renderLevel", at = @At("TAIL"))
     private void tobyscamera$captureWorldBeforeHand(CallbackInfo callback) {
-        TobysCameraClient.captureWorldBeforeHand(Minecraft.getInstance());
+        if (CameraRuntimeState.captureReady()) TobysCameraClient.captureWorldBeforeHand(Minecraft.getInstance());
     }
 }

@@ -1,6 +1,6 @@
 package dev.tobyscamera.fabric.mixin;
 
-import dev.tobyscamera.fabric.TobysCameraClient;
+import dev.tobyscamera.fabric.CameraRuntimeState;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class EntityRendererMixin {
     @Inject(method = "extractRenderState", at = @At("RETURN"))
     private void tobyscamera$hideNameTagsForPhoto(Entity entity, EntityRenderState state, float partialTick, CallbackInfo callback) {
-        if (!TobysCameraClient.hideNameTagsForPhoto()) return;
+        if (!CameraRuntimeState.hideNameTags()) return;
         state.nameTag = null;
     }
 }

@@ -1,28 +1,31 @@
 package dev.tobyscamera.fabric.camera;
 
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
-
 /** Crops a screen capture to the aspect ratio selected when it was taken. */
 public final class CompositionCropProcessor {
     public CapturedFrame process(CapturedFrame frame) {
-        BufferedImage source = frame.image();
-        double ratio = frame.composition().aspectRatio().value();
-        int cropWidth = source.getWidth();
-        int cropHeight = (int) Math.round(cropWidth / ratio);
-        if (cropHeight > source.getHeight()) {
-            cropHeight = source.getHeight();
-            cropWidth = (int) Math.round(cropHeight * ratio);
-        }
-        int left = (source.getWidth() - cropWidth) / 2;
-        int top = (source.getHeight() - cropHeight) / 2;
-        BufferedImage output = new BufferedImage(cropWidth, cropHeight, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = output.createGraphics();
-        try {
-            graphics.drawImage(source, 0, 0, cropWidth, cropHeight, left, top, left + cropWidth, top + cropHeight, null);
-        } finally {
-            graphics.dispose();
+        ArgbImage source = frame.image();
+        CropRect crop = cropRect(source.width(), source.height(), frame.composition().aspectRatio());
+        ArgbImage output = new ArgbImage(crop.width(), crop.height());
+        for (int y = 0; y < crop.height(); y++) {
+            System.arraycopy(source.pixels(), (crop.top() + y) * source.width() + crop.left(), output.pixels(), y * crop.width(), crop.width());
         }
         return new CapturedFrame(output, frame.gridSize(), frame.composition());
     }
+
+    /** The centred rectangle of a {@code sourceWidth × sourceHeight} frame that matches {@code ratio}. */
+    public static CropRect cropRect(int sourceWidth, int sourceHeight, AspectRatio ratio) {
+        if (sourceWidth < 1 || sourceHeight < 1) throw new IllegalArgumentException("source image must be non-empty");
+        double value = ratio.value();
+        int cropWidth = sourceWidth;
+        int cropHeight = (int) Math.round(cropWidth / value);
+        if (cropHeight > sourceHeight) {
+            cropHeight = sourceHeight;
+            cropWidth = (int) Math.round(cropHeight * value);
+        }
+        cropWidth = Math.clamp(cropWidth, 1, sourceWidth);
+        cropHeight = Math.clamp(cropHeight, 1, sourceHeight);
+        return new CropRect((sourceWidth - cropWidth) / 2, (sourceHeight - cropHeight) / 2, cropWidth, cropHeight);
+    }
+
+    public record CropRect(int left, int top, int width, int height) { }
 }
