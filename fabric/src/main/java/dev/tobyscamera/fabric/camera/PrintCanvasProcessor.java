@@ -1,15 +1,12 @@
 package dev.tobyscamera.fabric.camera;
 
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
-
+/** Letterboxes a frame onto a transparent print canvas without distorting it. */
 public final class PrintCanvasProcessor {
-    public BufferedImage process(BufferedImage source, PrintLayout layout) {
+    public ArgbImage process(ArgbImage source, PrintLayout layout) {
         return process(source, layout.pixelWidth(), layout.pixelHeight(), layout.aspectRatio());
     }
 
-    public BufferedImage preview(BufferedImage source, AspectRatio aspectRatio) {
+    public ArgbImage preview(ArgbImage source, AspectRatio aspectRatio) {
         int width = 512;
         int height = (int) Math.round(width / aspectRatio.value());
         if (height > 512) {
@@ -19,24 +16,22 @@ public final class PrintCanvasProcessor {
         return process(source, width, height, aspectRatio);
     }
 
-    private BufferedImage process(BufferedImage source, int targetWidth, int targetHeight, AspectRatio aspectRatio) {
-        if (source.getWidth() < 1 || source.getHeight() < 1) throw new IllegalArgumentException("source image must be non-empty");
+    private ArgbImage process(ArgbImage source, int targetWidth, int targetHeight, AspectRatio aspectRatio) {
         int compositionWidth = targetWidth;
         int compositionHeight = (int) Math.round(compositionWidth / aspectRatio.value());
         if (compositionHeight > targetHeight) {
             compositionHeight = targetHeight;
             compositionWidth = (int) Math.round(compositionHeight * aspectRatio.value());
         }
-        double scale = Math.min((double) compositionWidth / source.getWidth(), (double) compositionHeight / source.getHeight());
-        int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
-        int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
-        BufferedImage canvas = new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = canvas.createGraphics();
-        try {
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            graphics.drawImage(source, (targetWidth - width) / 2, (targetHeight - height) / 2, width, height, null);
-        } finally {
-            graphics.dispose();
+        double scale = Math.min((double) compositionWidth / source.width(), (double) compositionHeight / source.height());
+        int width = Math.clamp(Math.round(source.width() * scale), 1, targetWidth);
+        int height = Math.clamp(Math.round(source.height() * scale), 1, targetHeight);
+        ArgbImage scaled = width == source.width() && height == source.height() ? source : ImageResampler.resample(source, width, height);
+        ArgbImage canvas = new ArgbImage(targetWidth, targetHeight);
+        int left = (targetWidth - width) / 2;
+        int top = (targetHeight - height) / 2;
+        for (int y = 0; y < height; y++) {
+            System.arraycopy(scaled.pixels(), y * width, canvas.pixels(), (top + y) * targetWidth + left, width);
         }
         return canvas;
     }

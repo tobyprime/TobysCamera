@@ -54,4 +54,21 @@ final class PreviewScreenTest {
         assertEquals("tobyscamera.preview.resolution", contents.getKey());
         assertEquals(3, contents.getArgs()[0]);
     }
+
+    @Test
+    void previewBlitClampsNonPositiveSpaceInsteadOfCrashingOnTinyWindows() {
+        PreviewScreen.TextureBlit blit = PreviewScreen.textureBlit(20, 20, 512, 384, 320 - 40, 120 - 176);
+
+        assertEquals(1, blit.height());
+        assertEquals(1, blit.width());
+        assertEquals(512, blit.sourceWidth());
+    }
+
+    @Test
+    void previewBlitNeverProducesAnEmptyQuad() {
+        for (int available = -200; available <= 4; available++) {
+            PreviewScreen.TextureBlit blit = PreviewScreen.textureBlit(0, 0, 1_024, 128, available, available);
+            org.junit.jupiter.api.Assertions.assertTrue(blit.width() >= 1 && blit.height() >= 1);
+        }
+    }
 }

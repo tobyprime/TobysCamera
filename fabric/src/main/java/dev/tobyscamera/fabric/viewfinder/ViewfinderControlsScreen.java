@@ -31,7 +31,7 @@ public final class ViewfinderControlsScreen extends Screen {
 
     @Override
     protected void init() {
-        int panelWidth = Math.min(PANEL_WIDTH, width - 16);
+        int panelWidth = panelWidth(width);
         int left = (width - panelWidth) / 2;
         int top = height - PANEL_HEIGHT - 10;
         int rowOne = top + 7;
@@ -39,7 +39,9 @@ public final class ViewfinderControlsScreen extends Screen {
         int rollWidth = Math.min(190, Math.max(100, panelWidth / 4));
         addRenderableWidget(new RollSlider(left + 6, rowOne, rollWidth));
         addRenderableWidget(CycleButton.builder(value -> Component.translatable("tobyscamera.viewfinder.controls.ratio", value), session.composition().aspectRatio())
-                .withValues(ViewfinderControlModel.RATIOS)
+                // A custom ratio such as 5:4 is not a preset; ratioChoices keeps it selectable instead of
+                // handing the button an initial value that is missing from its value list.
+                .withValues(ViewfinderControlModel.ratioChoices(session.composition().aspectRatio()))
                 .displayOnlyValue()
                 .create(left + rollWidth + 12, rowOne, 118, 20, Component.empty(), (button, value) -> session.setAspectRatio(value)));
         EditBox customRatio = new EditBox(font, left + rollWidth + 136, rowOne, 78, 20, Component.translatable("tobyscamera.composition.custom_ratio"));
@@ -48,7 +50,8 @@ public final class ViewfinderControlsScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("tobyscamera.composition.set"), button -> {
             if (controls.setCustomRatio(customRatio.getValue())) customRatio.setValue(session.composition().aspectRatio().toString());
         }).bounds(left + rollWidth + 218, rowOne, 45, 20).build());
-        addRenderableWidget(new ZoomSlider(left + Math.min(panelWidth - 196, rollWidth + 270), rowOne, Math.min(190, panelWidth - rollWidth - 280)));
+        addRenderableWidget(new ZoomSlider(ViewfinderControlModel.zoomSliderLeft(left, panelWidth, rollWidth), rowOne,
+                ViewfinderControlModel.zoomSliderWidth(panelWidth, rollWidth)));
         addRenderableWidget(CycleButton.builder(value -> Component.translatable("tobyscamera.viewfinder.controls.grid", gridName(value)), session.grid())
                 .withValues(CompositionGrid.values())
                 .displayOnlyValue()
@@ -66,7 +69,7 @@ public final class ViewfinderControlsScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        int panelWidth = Math.min(PANEL_WIDTH, width - 16);
+        int panelWidth = panelWidth(width);
         int left = (width - panelWidth) / 2;
         int top = height - PANEL_HEIGHT - 10;
         graphics.fill(left, top, left + panelWidth, top + PANEL_HEIGHT, 0xD0101010);
@@ -76,6 +79,8 @@ public final class ViewfinderControlsScreen extends Screen {
     }
 
     @Override public boolean isPauseScreen() { return false; }
+
+    private static int panelWidth(int screenWidth) { return Math.max(1, Math.min(PANEL_WIDTH, screenWidth - 16)); }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
