@@ -28,32 +28,26 @@ class PrintLayoutTest {
 
     @Test
     void containsSquarePhotoOnTransparentCanvasWithoutCropping() {
-        java.awt.image.BufferedImage source = new java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        java.awt.Graphics2D graphics = source.createGraphics();
-        graphics.setColor(java.awt.Color.RED);
-        graphics.fillRect(0, 0, 4, 4);
-        graphics.dispose();
+        ArgbImage source = new ArgbImage(4, 4);
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) source.setRGB(x, y, 0xffff0000);
 
-        java.awt.image.BufferedImage result = new PrintCanvasProcessor().process(source, PrintLayout.forMaximumSide(4, AspectRatio.of(16, 9)));
+        ArgbImage result = new PrintCanvasProcessor().process(source, PrintLayout.forMaximumSide(4, AspectRatio.of(16, 9)));
 
-        assertEquals(512, result.getWidth());
-        assertEquals(256, result.getHeight());
+        assertEquals(512, result.width());
+        assertEquals(256, result.height());
         assertEquals(0x00000000, result.getRGB(0, 0));
         assertEquals(0xffff0000, result.getRGB(128, 0));
     }
 
     @Test
     void keepsPortraitCompositionInsideOneSquareMapWithTransparentSideBars() {
-        java.awt.image.BufferedImage source = new java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        java.awt.Graphics2D graphics = source.createGraphics();
-        graphics.setColor(java.awt.Color.RED);
-        graphics.fillRect(0, 0, 4, 4);
-        graphics.dispose();
+        ArgbImage source = new ArgbImage(4, 4);
+        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) source.setRGB(x, y, 0xffff0000);
 
-        java.awt.image.BufferedImage result = new PrintCanvasProcessor().process(source, PrintLayout.forMaximumSide(1, AspectRatio.of(2, 3)));
+        ArgbImage result = new PrintCanvasProcessor().process(source, PrintLayout.forMaximumSide(1, AspectRatio.of(2, 3)));
 
-        assertEquals(128, result.getWidth());
-        assertEquals(128, result.getHeight());
+        assertEquals(128, result.width());
+        assertEquals(128, result.height());
         assertEquals(0x00000000, result.getRGB(0, 64));
         assertEquals(0xffff0000, result.getRGB(64, 64));
     }

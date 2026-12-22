@@ -10,5 +10,9 @@ public record CameraComposition(AspectRatio aspectRatio, float rollDegrees) {
 
     public CameraComposition withAspectRatio(AspectRatio value) { return new CameraComposition(value, rollDegrees); }
     public CameraComposition withRollDegrees(float value) { return new CameraComposition(aspectRatio, value); }
-    private static float normalize(float value) { return (float) (((value % 360.0f) + 360.0f) % 360.0f); }
+    private static float normalize(float value) {
+        // A hand-edited settings file must not feed NaN/Infinity into the projection matrix.
+        if (!Float.isFinite(value)) return 0.0f;
+        return (float) (((value % 360.0f) + 360.0f) % 360.0f);
+    }
 }

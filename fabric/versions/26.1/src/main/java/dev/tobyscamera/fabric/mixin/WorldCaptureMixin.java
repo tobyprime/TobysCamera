@@ -1,5 +1,6 @@
 package dev.tobyscamera.fabric.mixin;
 
+import dev.tobyscamera.fabric.CameraRuntimeState;
 import dev.tobyscamera.fabric.TobysCameraClient;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -16,6 +17,6 @@ abstract class WorldCaptureMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;FLorg/joml/Matrix4fc;)V")
     )
     private void tobyscamera$captureWorldBeforeHand(DeltaTracker deltaTracker, CallbackInfo callback) {
-        TobysCameraClient.captureWorldBeforeHand(Minecraft.getInstance());
+        if (CameraRuntimeState.captureReady()) TobysCameraClient.captureWorldBeforeHand(Minecraft.getInstance());
     }
 }

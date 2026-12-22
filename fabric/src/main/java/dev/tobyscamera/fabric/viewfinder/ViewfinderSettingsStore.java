@@ -5,8 +5,10 @@ import dev.tobyscamera.fabric.camera.CameraComposition;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
 /** Small, dependency-free client settings file. Invalid or missing files safely fall back to defaults. */
@@ -47,6 +49,13 @@ public final class ViewfinderSettingsStore {
         properties.setProperty("public_captured_time", Boolean.toString(settings.publicCapturedTime()));
         Path parent = file.getParent();
         if (parent != null) Files.createDirectories(parent);
-        try (OutputStream output = Files.newOutputStream(file)) { properties.store(output, "TobysCamera client settings"); }
+        // Write a sibling file and swap it in, so a crash mid-write never leaves a truncated settings file.
+        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+        try (OutputStream output = Files.newOutputStream(temporary)) { properties.store(output, "TobysCamera client settings"); }
+        try {
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException exception) {
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 }

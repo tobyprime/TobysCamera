@@ -34,6 +34,14 @@ public final class ViewfinderSession {
         return true;
     }
 
+    /** Returns to framing when the capture could not be processed. */
+    public boolean abortCapture() {
+        if (state != ViewfinderState.CAPTURING) return false;
+        state = ViewfinderState.VIEWFINDER;
+        gridSize = 0;
+        return true;
+    }
+
     public boolean captureComplete() {
         if (state != ViewfinderState.CAPTURING) return false;
         state = ViewfinderState.PREVIEW;
@@ -56,6 +64,13 @@ public final class ViewfinderSession {
     public boolean cancelUpload() {
         if (state != ViewfinderState.UPLOADING) return false;
         state = ViewfinderState.PREVIEW;
+        return true;
+    }
+
+    /** Shows the progress of an upload that is still running when the viewfinder is reopened. */
+    public boolean resumeUpload() {
+        if (state != ViewfinderState.VIEWFINDER) return false;
+        state = ViewfinderState.UPLOADING;
         return true;
     }
 

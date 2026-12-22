@@ -37,5 +37,16 @@
   "tobyscamera.viewfinder.controls.grid.none": "\u5173\u95ed",
   "tobyscamera.viewfinder.controls.grid.thirds": "\u4e09\u5206\u7ebf",
   "tobyscamera.viewfinder.controls.grid.crosshair": "\u5341\u5b57\u7ebf",
-  "tobyscamera.viewfinder.controls.done": "\u5b8c\u6210"
+  "tobyscamera.viewfinder.controls.done": "\u5b8c\u6210",
+  "tobyscamera.message.server_unsupported": "当前服务器未启用相机插件，无法冲印照片",
+  "tobyscamera.message.no_film": "相机里没有胶卷了，请先装填胶卷",
+  "tobyscamera.message.upload_timeout": "照片上传超时，请稍后重试",
+  "tobyscamera.message.upload_rejected": "照片上传被拒绝：%s",
+  "tobyscamera.message.rate_limited": "拍照太频繁了，请 %.1f 秒后再试",
+  "tobyscamera.message.protocol_mismatch": "相机协议版本与服务器不匹配，请更新客户端模组",
+  "tobyscamera.message.capture_failed": "拍照处理失败，请重试",
+  "tobyscamera.hud.maps": "%d×%d 地图",
+  "tobyscamera.hud.no_film_required": "无需胶卷",
+  "tobyscamera.hud.film_shots": "胶卷 %d 张",
+  "tobyscamera.hud.max_grid": "最大 %d×%d"
 }

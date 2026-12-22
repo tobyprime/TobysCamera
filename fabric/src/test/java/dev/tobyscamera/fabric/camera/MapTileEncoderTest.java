@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import net.minecraft.world.level.material.MapColor;
 import org.junit.jupiter.api.Test;
@@ -19,19 +18,19 @@ class MapTileEncoderTest {
 
     @Test
     void encodesOneTileFor128Square() {
-        var result = encoder.encode(new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB));
+        var result = encoder.encode(new ArgbImage(128, 128));
         assertEquals(1, result.gridWidth()); assertEquals(1, result.gridHeight()); assertEquals(16_384, result.tiles().getFirst().length);
     }
 
     @Test
     void encodesMinimumRequiredGridWithoutFourByFourCap() {
-        var result = encoder.encode(new BufferedImage(600, 600, BufferedImage.TYPE_INT_ARGB));
+        var result = encoder.encode(new ArgbImage(600, 600));
         assertEquals(5, result.gridWidth()); assertEquals(5, result.gridHeight()); assertEquals(25, result.tiles().size());
     }
 
     @Test
     void floydSteinbergDitheringChangesPaletteDistributionWithoutChangingTileLayout() {
-        BufferedImage gradient = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        ArgbImage gradient = new ArgbImage(128, 128);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
             int shade = 80 + x * 96 / 127;
             gradient.setRGB(x, y, 0xff000000 | shade << 16 | shade << 8 | shade);
@@ -48,28 +47,28 @@ class MapTileEncoderTest {
 
     @Test
     void palettePreviewUsesTheSameDitheringChoiceAsTheUploadEncoding() {
-        BufferedImage gradient = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        ArgbImage gradient = new ArgbImage(128, 128);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
             int shade = 80 + x * 96 / 127;
             gradient.setRGB(x, y, 0xff000000 | shade << 16 | shade << 8 | shade);
         }
 
-        BufferedImage plain = encoder.palettePreview(gradient, MapTileEncoder.DitheringMode.OFF);
-        BufferedImage dithered = encoder.palettePreview(gradient, MapTileEncoder.DitheringMode.FLOYD_STEINBERG);
+        ArgbImage plain = encoder.palettePreview(gradient, MapTileEncoder.DitheringMode.OFF);
+        ArgbImage dithered = encoder.palettePreview(gradient, MapTileEncoder.DitheringMode.FLOYD_STEINBERG);
 
-        assertEquals(128, dithered.getWidth());
-        assertEquals(128, dithered.getHeight());
+        assertEquals(128, dithered.width());
+        assertEquals(128, dithered.height());
         assertFalse(imagesEqual(plain, dithered));
     }
 
     @Test
     void palettePreviewReconstructsTheExactEncodedTilePixels() {
-        BufferedImage source = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        ArgbImage source = new ArgbImage(128, 128);
         source.setRGB(0, 0, 0xffa13e72);
         source.setRGB(127, 127, 0xff2fbb91);
         var encoded = encoder.encode(source, MapTileEncoder.DitheringMode.FLOYD_STEINBERG);
 
-        BufferedImage preview = encoder.palettePreview(encoded);
+        ArgbImage preview = encoder.palettePreview(encoded);
 
         byte[] tile = encoded.tiles().getFirst();
         assertEquals(mapArgb(tile[0]), preview.getRGB(0, 0));
@@ -78,7 +77,7 @@ class MapTileEncoderTest {
 
     @Test
     void bagPreviewRendersTheCompleteSourceImageAtOneByOne() {
-        BufferedImage source = new BufferedImage(256, 128, BufferedImage.TYPE_INT_ARGB);
+        ArgbImage source = new ArgbImage(256, 128);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 256; x++) {
             int shade = (x + y) / 3;
             source.setRGB(x, y, 0xff000000 | shade << 16 | shade << 8 | shade);
@@ -92,7 +91,7 @@ class MapTileEncoderTest {
 
     @Test
     void neverEncodesOpaqueBlackAsAnyTransparentOrPaperSkippedMapColorVariant() {
-        BufferedImage black = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        ArgbImage black = new ArgbImage(128, 128);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) black.setRGB(x, y, 0xff000000);
 
         for (MapTileEncoder.DitheringMode mode : MapTileEncoder.DitheringMode.values()) {
@@ -106,7 +105,7 @@ class MapTileEncoderTest {
 
     @Test
     void encodesTransparentCanvasPixelsAsTheTransparentMapColor() {
-        BufferedImage transparent = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        ArgbImage transparent = new ArgbImage(128, 128);
 
         for (MapTileEncoder.DitheringMode mode : MapTileEncoder.DitheringMode.values()) {
             byte[] tile = encoder.encode(transparent, mode).tiles().getFirst();
@@ -114,8 +113,8 @@ class MapTileEncoderTest {
         }
     }
 
-    private static boolean imagesEqual(BufferedImage left, BufferedImage right) {
-        for (int y = 0; y < left.getHeight(); y++) for (int x = 0; x < left.getWidth(); x++) {
+    private static boolean imagesEqual(ArgbImage left, ArgbImage right) {
+        for (int y = 0; y < left.height(); y++) for (int x = 0; x < left.width(); x++) {
             if (left.getRGB(x, y) != right.getRGB(x, y)) return false;
         }
         return true;

@@ -13,14 +13,16 @@ import java.util.UUID;
 public final class PacketCodec {
     public static final byte VERSION = 4;
     public static final int MAX_CHUNK_BYTES = 8_192;
-    private static final int MAX_STRING_BYTES = 512;
+    public static final int MAX_STRING_BYTES = 512;
+    private static final int HEADER_BYTES = 2;
+    private static final int UUID_BYTES = 16;
 
     private PacketCodec() {
     }
 
     public static byte[] encode(CameraPacket packet) {
         try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(initialCapacity(packet));
             DataOutputStream out = new DataOutputStream(bytes);
             out.writeByte(VERSION);
             out.writeByte(packet.type().id());
@@ -44,10 +46,12 @@ public final class PacketCodec {
                 }
                 case Packets.UploadPreviewChunk value -> writePreviewChunk(out, value.token(), value.offset(), value.data());
                 case Packets.UploadTileChunk value -> {
-                    if (value.data().length > MAX_CHUNK_BYTES) throw new ProtocolException("chunk exceeds limit");
+                    // The record defensively clones on every accessor call; read the payload once.
+                    byte[] data = value.data();
+                    if (data.length > MAX_CHUNK_BYTES) throw new ProtocolException("chunk exceeds limit");
                     writeUuid(out, value.token());
                     out.writeInt(value.tileX()); out.writeInt(value.tileY()); out.writeInt(value.offset());
-                    out.writeInt(value.data().length); out.write(value.data());
+                    out.writeInt(data.length); out.write(data);
                 }
                 case Packets.UploadFinish value -> writeUuid(out, value.token());
                 case Packets.PhotoCreated value -> {
@@ -62,6 +66,17 @@ public final class PacketCodec {
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }
+    }
+
+    /** Sizes the output buffer up front so chunk packets are written without intermediate array growth. */
+    private static int initialCapacity(CameraPacket packet) {
+        return switch (packet) {
+            case Packets.UploadPreviewChunk ignored -> HEADER_BYTES + UUID_BYTES + Integer.BYTES * 2 + MAX_CHUNK_BYTES;
+            case Packets.UploadTileChunk ignored -> HEADER_BYTES + UUID_BYTES + Integer.BYTES * 4 + MAX_CHUNK_BYTES;
+            case Packets.UploadBegin ignored -> HEADER_BYTES + Integer.BYTES * 4 + MAX_STRING_BYTES * 2 + 3;
+            case Packets.PhotoCreated value -> HEADER_BYTES + UUID_BYTES + Integer.BYTES * (3 + value.mapIds().size());
+            default -> 64;
+        };
     }
 
     public static CameraPacket decode(byte[] bytes) {

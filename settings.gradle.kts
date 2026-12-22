@@ -4,8 +4,12 @@ pluginManagement {
         maven("https://maven.fabricmc.net/")
     }
 
+    // Both Loom plugin ids come from the same release: fabric-loom remaps the obfuscated 1.21.x
+    // targets, net.fabricmc.fabric-loom builds the unobfuscated 26.x targets. Keep them pinned together.
+    val loomVersion = "1.17.14"
     plugins {
-        id("fabric-loom") version "1.17.14"
+        id("fabric-loom") version loomVersion
+        id("net.fabricmc.fabric-loom") version loomVersion
     }
 }
 

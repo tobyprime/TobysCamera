@@ -13,4 +13,15 @@ public record PhotoPresentation(String name, String description, boolean publicA
         name = Objects.requireNonNull(name, "name").trim();
         description = Objects.requireNonNull(description, "description").trim();
     }
+
+    /**
+     * Returns a copy whose name and description fit the protocol string limit, so encoding an
+     * {@link Packets.UploadBegin} can never fail on user-entered text.
+     */
+    public PhotoPresentation fitToProtocolLimits() {
+        String fittedName = Utf8Strings.truncate(name, PacketCodec.MAX_STRING_BYTES);
+        String fittedDescription = Utf8Strings.truncate(description, PacketCodec.MAX_STRING_BYTES);
+        if (fittedName.equals(name) && fittedDescription.equals(description)) return this;
+        return new PhotoPresentation(fittedName, fittedDescription, publicAddress, publicPhotographer, publicCapturedTime);
+    }
 }

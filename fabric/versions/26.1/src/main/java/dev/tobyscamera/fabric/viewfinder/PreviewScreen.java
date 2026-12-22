@@ -44,6 +44,7 @@ public final class PreviewScreen extends Screen {
     private int previewImageWidth;
     private int previewImageHeight;
     private Future<?> previewTask;
+    private PreviewRequest requestedPreview;
     private Button usePhotoButton;
     private String photoName = "";
     private String description = "";
@@ -70,10 +71,14 @@ public final class PreviewScreen extends Screen {
 
     @Override
     protected void init() {
-        releaseTexture();
-        textureId = Identifier.fromNamespaceAndPath("tobyscamera", "preview/" + UUID.randomUUID());
-        released = false;
-        requestPreviewRefresh();
+        // init() runs again on every window resize: keep the encoded preview (and its texture) unless the
+        // print size or dithering changed, instead of re-encoding the whole photo for a relayout.
+        if (textureId == null || released) {
+            textureId = Identifier.fromNamespaceAndPath("tobyscamera", "preview/" + UUID.randomUUID());
+            released = false;
+            requestedPreview = null;
+        }
+        if (!new PreviewRequest(printSize, ditheringMode).equals(requestedPreview)) requestPreviewRefresh();
         int buttonY = height - 32;
         List<Integer> sizes = java.util.stream.IntStream.rangeClosed(1, frame.gridSize()).boxed().toList();
         addRenderableWidget(CycleButton.builder(this::ditheringValueLabel, ditheringMode)
@@ -129,7 +134,7 @@ public final class PreviewScreen extends Screen {
             super.extractRenderState(graphics, mouseX, mouseY, partialTick);
             return;
         }
-        TextureBlit blit = textureBlit(20, 20, previewImageWidth, previewImageHeight, width - 40, height - 176);
+        TextureBlit blit = textureBlit(20, 20, previewImageWidth, previewImageHeight, Math.max(1, width - 40), Math.max(1, height - 176));
         graphics.blit(
             RenderPipelines.GUI_TEXTURED,
             textureId,
@@ -155,7 +160,7 @@ public final class PreviewScreen extends Screen {
     public boolean isPauseScreen() { return false; }
 
     @Override
-    public void removed() { cancelPreviewTask(); releaseTexture(); }
+    public void removed() { cancelPreviewTask(); releaseTexture(); requestedPreview = null; }
 
     private void closeForUse() {
         if (!previewResult.ready()) return;
@@ -172,13 +177,18 @@ public final class PreviewScreen extends Screen {
         int revision = previewResult.request();
         int requestedPrintSize = printSize;
         MapTileEncoder.DitheringMode requestedDithering = ditheringMode;
+        requestedPreview = new PreviewRequest(requestedPrintSize, requestedDithering);
         if (usePhotoButton != null) usePhotoButton.active = false;
         previewTask = PREVIEW_PROCESSOR.submit(() -> {
             try {
             PhotoPreviewProcessor.Result result = previewProcessor.process(frame, requestedPrintSize, requestedDithering);
-            NativeImage image = NativeImageConverter.fromBufferedImage(result.image());
+            NativeImage image = NativeImageConverter.fromArgb(result.image());
             minecraft.execute(() -> publishPreview(revision, result, image));
-            } catch (CancellationException ignored) { }
+            } catch (CancellationException ignored) {
+            } catch (RuntimeException | Error failure) {
+                // Leave the screen on "processing" (Retake stays available) but never fail silently.
+                com.mojang.logging.LogUtils.getLogger().error("Could not prepare the TobysCamera photo preview", failure);
+            }
         });
     }
     private void cancelPreviewTask() { if (previewTask != null) { previewTask.cancel(true); previewTask = null; } }
@@ -204,14 +214,19 @@ public final class PreviewScreen extends Screen {
     static Component resolutionValueLabel(int size) { return Component.translatable("tobyscamera.preview.resolution", size); }
 
     static TextureBlit textureBlit(int availableLeft, int availableTop, int textureWidth, int textureHeight, int availableWidth, int availableHeight) {
-        if (textureWidth < 1 || textureHeight < 1 || availableWidth < 1 || availableHeight < 1) throw new IllegalArgumentException("dimensions must be positive");
+        if (textureWidth < 1 || textureHeight < 1) throw new IllegalArgumentException("texture dimensions must be positive");
+        // A tiny window or a large GUI scale can leave no room for the preview; shrink it instead of crashing.
+        availableWidth = Math.max(1, availableWidth);
+        availableHeight = Math.max(1, availableHeight);
         double scale = Math.min((double) availableWidth / textureWidth, (double) availableHeight / textureHeight);
-        int width = (int) Math.round(textureWidth * scale);
-        int height = (int) Math.round(textureHeight * scale);
+        int width = Math.max(1, (int) Math.round(textureWidth * scale));
+        int height = Math.max(1, (int) Math.round(textureHeight * scale));
         int left = availableLeft + (availableWidth - width) / 2;
         int top = availableTop + (availableHeight - height) / 2;
         return new TextureBlit(left, top, width, height, textureWidth, textureHeight, textureWidth, textureHeight);
     }
+
+    private record PreviewRequest(int printSize, MapTileEncoder.DitheringMode dithering) { }
 
     record TextureBlit(int left, int top, int width, int height, int sourceWidth, int sourceHeight, int textureWidth, int textureHeight) { }
 }

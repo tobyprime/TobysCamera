@@ -1,6 +1,6 @@
 package dev.tobyscamera.fabric.mixin;
 
-import dev.tobyscamera.fabric.TobysCameraClient;
+import dev.tobyscamera.fabric.CameraRuntimeState;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +15,7 @@ abstract class CameraMixin {
     // 捕获的都是这份 cameraState.projectionMatrix，两条管线的旋转保持一致。
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void tobyscamera$applyViewfinderRoll(CameraRenderState state, float partialTick, CallbackInfo callback) {
-        float roll = TobysCameraClient.viewfinderRollRadians();
+        float roll = CameraRuntimeState.viewfinderRollRadians();
         if (roll == 0.0f) return;
         state.projectionMatrix.rotateZ(roll);
     }
